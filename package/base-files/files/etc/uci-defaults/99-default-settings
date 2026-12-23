@@ -13,6 +13,8 @@ uci -q batch <<-EOF
 	commit system
 
 	delete network.lan.ip6assign
+	set network.lan.ipaddr='192.168.1.1'
+	set network.lan.netmask='255.255.255.0'
 	commit network
 
 	set dhcp.wan6=dhcp
@@ -27,5 +29,12 @@ uci -q batch <<-EOF
 	commit dhcp
 EOF
 
-exit 0
+cat > /etc/apk/repositories.d/customfeeds.list <<'EOU'
+https://mirror.sjtu.edu.cn/openwrt/snapshots/targets/qualcommax/ipq50xx/packages/packages.adb
+https://mirror.sjtu.edu.cn/openwrt/snapshots/packages/aarch64_cortex-a53/base/packages.adb
+https://mirror.sjtu.edu.cn/openwrt/snapshots/packages/aarch64_cortex-a53/luci/packages.adb
+https://mirror.sjtu.edu.cn/openwrt/snapshots/packages/aarch64_cortex-a53/packages/packages.adb
+https://mirror.sjtu.edu.cn/openwrt/snapshots/packages/aarch64_cortex-a53/routing/packages.adb
+EOU
 
+exit 0
