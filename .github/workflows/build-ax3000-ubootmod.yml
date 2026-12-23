@@ -16,10 +16,6 @@ on:
     paths:
       - '.github/workflows/build-ax3000-ubootmod.yml'
 
-concurrency:
-  group: build-ax3000-ubootmod
-  cancel-in-progress: false
-
 permissions:
   contents: write
 
