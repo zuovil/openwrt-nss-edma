@@ -1,0 +1,134 @@
+name: Build Redmi AX3000 ubootmod
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (empty = ax3000-ubootmod-YYYY.MM.DD)"
+        required: false
+        type: string
+      make_release:
+        description: "Create a GitHub Release (false = artifact only)"
+        required: false
+        default: true
+        type: boolean
+  push:
+    paths:
+      - '.github/workflows/build-ax3000-ubootmod.yml'
+
+concurrency:
+  group: build-ax3000-ubootmod
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  TARGET: qualcommax/ipq50xx
+  DEVICE: xiaomi_redmi-ax3000-ubootmod
+  CI_DIR: .github/ci/ipq50xx
+
+jobs:
+  build:
+    name: Build Redmi AX3000 (single rootfs layout)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h / | tail -1
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          PKGS="bzip2 g++ gawk gcc git glibc-source libncurses-dev make rsync file wget cpio flex bison bc python3 zip unzip perl time"
+          ok=0
+          for attempt in 1 2 3; do
+            echo "::group::apt install (attempt $attempt)"
+            if sudo -E apt-get install -y --no-install-recommends $PKGS; then ok=1; echo "::endgroup::"; break; fi
+            echo "::endgroup::"
+            echo "::warning::apt install attempt $attempt failed; refreshing apt lists"
+            sudo -E apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=2 update -qq || true
+            sleep 5
+          done
+          [[ "$ok" == 1 ]] || { echo "::error::dependencies install failed"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Feeds
+        run: |
+          set -euo pipefail
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Assemble .config (single board, 256m group)
+        run: |
+          set -euo pipefail
+          {
+            cat "${CI_DIR}/common.config"
+            grep -v '^CONFIG_TARGET_DEVICE_' "${CI_DIR}/256m.config"
+            echo "CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_${DEVICE}=y"
+            cat "${CI_DIR}/redmi-ax3000.config"
+          } > .config
+          make defconfig
+
+          n=$(grep -cE '^CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_[^=]+=y' .config || true)
+          echo "boards selected: $n"
+          [[ "$n" -eq 1 ]] || { echo "::error::$n boards selected, expected 1"; exit 1; }
+          grep -qxF "CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_${DEVICE}=y" .config \
+            || { echo "::error::device symbol lost"; exit 1; }
+          echo "--- key symbols ---"
+          grep -E 'CONFIG_(TARGET_DEVICE_|ATH11K_MEM_PROFILE|NSS_MEM_PROFILE|TARGET_ROOTFS|TARGET_PER_DEVICE)' .config | head -30
+
+      - name: Download sources
+        timeout-minutes: 75
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 1000
+          GIT_HTTP_LOW_SPEED_TIME: 60
+        run: |
+          set -euo pipefail
+          ok=0
+          for attempt in 1 2 3; do
+            if timeout --kill-after=60 20m make download -j"$(nproc)"; then ok=1; break; fi
+            echo "::warning::download attempt $attempt failed"
+            sleep 5
+          done
+          [[ "$ok" == 1 ]] || { echo "::error::source download failed"; exit 1; }
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: List images
+        run: |
+          set -euo pipefail
+          ls -la bin/targets/qualcommax/ipq50xx/ || true
+          echo "--- ubootmod images ---"
+          ls -la bin/targets/qualcommax/ipq50xx/*ubootmod* 2>/dev/null || true
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: redmi-ax3000-ubootmod-images
+          path: |
+            bin/targets/qualcommax/ipq50xx/*ubootmod*
+            bin/targets/qualcommax/ipq50xx/sha256sums
+          retention-days: 30
+
+      - name: Create release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.make_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          [ -n "$TAG" ] || TAG="ax3000-ubootmod-$(date -u +%Y.%m.%d)"
+          gh release create "$TAG" --title "$TAG" --generate-notes \
+            bin/targets/qualcommax/ipq50xx/*ubootmod*
