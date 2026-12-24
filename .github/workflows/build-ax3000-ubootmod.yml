@@ -1,4 +1,5 @@
 name: Build Redmi AX3000 ubootmod
+
 on:
   workflow_dispatch:
     inputs:
@@ -14,13 +15,16 @@ on:
   push:
     paths:
       - '.github/workflows/build-ax3000-ubootmod.yml'
+
 permissions:
   contents: write
+
 env:
   TARGET: qualcommax/ipq50xx
   DEVICE: xiaomi_redmi-ax3000-ubootmod
   CI_DIR: .github/ci/ipq50xx
   GROUP: ax3000
+
 jobs:
   build:
     name: Build Redmi AX3000 (single rootfs layout)
@@ -34,6 +38,7 @@ jobs:
             /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           df -h / | tail -1
+
       - name: Install build dependencies
         run: |
           set -euo pipefail
@@ -56,15 +61,18 @@ jobs:
             fi
           done
           command -v automake-1.17 >/dev/null && automake-1.17 --version | head -1 || true
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
       - name: Feeds
         run: |
           set -euo pipefail
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
       - name: Assemble .config (single board, 256m group)
         run: |
           set -euo pipefail
@@ -75,6 +83,7 @@ jobs:
             cat "${CI_DIR}/redmi-ax3000.config"
           } > .config
           make defconfig
+
           n=$(grep -cE '^CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_[^=]+=y' .config || true)
           echo "boards selected: $n"
           [[ "$n" -eq 1 ]] || { echo "::error::$n boards selected, expected 1"; exit 1; }
@@ -82,6 +91,7 @@ jobs:
             || { echo "::error::device symbol lost"; exit 1; }
           echo "--- key symbols ---"
           grep -E 'CONFIG_(TARGET_DEVICE_|ATH11K_MEM_PROFILE|NSS_MEM_PROFILE|TARGET_ROOTFS|TARGET_PER_DEVICE)' .config | head -30
+
       - name: Restore source archives
         id: dl-restore
         uses: actions/cache/restore@v6
@@ -90,6 +100,7 @@ jobs:
           key: dl-${{ env.GROUP }}-none
           restore-keys: |
             dl-${{ env.GROUP }}-
+
       - name: Download sources
         timeout-minutes: 75
         env:
@@ -106,6 +117,7 @@ jobs:
             sleep 5
           done
           [[ "$ok" == 1 ]] || { echo "::error::source download failed"; exit 1; }
+
       - name: Compute source archive key
         id: dl-key
         run: |
@@ -113,12 +125,14 @@ jobs:
           sum=$(find dl/ -maxdepth 1 -type f ! -name '*.dl' ! -name '*.hash' -printf '%f %s\n' | LC_ALL=C sort | sha256sum | cut -c1-16)
           echo "key=dl-${{ env.GROUP }}-${sum}" >>"$GITHUB_OUTPUT"
           echo "dl/: $(du -sh dl/ | cut -f1), restored from: ${{ steps.dl-restore.outputs.cache-matched-key || 'nothing' }}"
+
       - name: Save source archives
         if: steps.dl-key.outputs.key != steps.dl-restore.outputs.cache-matched-key
         uses: actions/cache/save@v6
         with:
           path: dl
           key: ${{ steps.dl-key.outputs.key }}
+
       - name: Compute ccache key
         id: ccache
         run: |
@@ -127,12 +141,21 @@ jobs:
           sum=$({ echo "$tree"; grep -E '^CONFIG_(BINUTILS|GCC|LIBC|MUSL)_' .config; gcc --version; as --version; } \
                 | sha256sum | cut -c1-16)
           echo "prefix=ccache-${{ env.GROUP }}-${sum}-" >>"$GITHUB_OUTPUT"
+
       - name: Restore ccache
         uses: actions/cache@v6
         with:
           path: .ccache
           key: ${{ steps.ccache.outputs.prefix }}${{ github.run_id }}
           restore-keys: ${{ steps.ccache.outputs.prefix }}
+
+      - name: Prepare libnftnl and fix autotools timestamps
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" package/libs/libnftnl/prepare
+          find build_dir -path '*libnftnl*' \( -name 'Makefile.in' -o -name 'aclocal.m4' -o -name 'configure' \) -exec touch {} +
+          find build_dir -path '*libnftnl*' -type f -name 'Makefile.in' -printf '%TY-%Tm-%Td %TH:%TM %p\n'
+
       - name: Build
         env:
           CCACHE_COMPILERCHECK: content
@@ -142,12 +165,14 @@ jobs:
           make -j"$(nproc)" V=s 2>&1 | tee build.log
           CCACHE_DIR="$PWD/.ccache" staging_dir/host/bin/ccache -s || true
           df -h / | tail -1
+
       - name: List images
         run: |
           set -euo pipefail
           ls -la bin/targets/qualcommax/ipq50xx/ || true
           echo "--- ubootmod images ---"
           ls -la bin/targets/qualcommax/ipq50xx/*ubootmod* 2>/dev/null || true
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -156,6 +181,7 @@ jobs:
             bin/targets/qualcommax/ipq50xx/*ubootmod*
             bin/targets/qualcommax/ipq50xx/sha256sums
           retention-days: 30
+
       - name: Create release
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.make_release }}
         env:
