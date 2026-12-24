@@ -96,7 +96,7 @@ jobs:
           grep -qxF "CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_${DEVICE}=y" .config \
             || { echo "::error::device symbol lost"; exit 1; }
           echo "--- key symbols ---"
-          grep -E 'CONFIG_(TARGET_DEVICE_|ATH11K_MEM_PROFILE|NSS_MEM_PROFILE|TARGET_ROOTFS|TARGET_PER_DEVICE)' .config | head -30
+          grep -E 'CONFIG_(TARGET_DEVICE_|ATH11K_MEM_PROFILE|NSS_MEM_PROFILE|TARGET_ROOTFS|TARGET_PER_DEVICE)' .config | head -30 || true
 
       - name: Restore source archives
         id: dl-restore
