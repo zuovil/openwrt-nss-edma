@@ -149,12 +149,12 @@ jobs:
           echo "prefix=ccache-${{ env.GROUP }}-${sum}-" >>"$GITHUB_OUTPUT"
 
       - name: Restore ccache
-        uses: actions/cache@v6
+        id: ccache-restore
+        uses: actions/cache/restore@v6
         with:
           path: .ccache
-          key: ${{ steps.ccache.outputs.prefix }}${{ github.run_id }}
+          key: ${{ steps.ccache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ steps.ccache.outputs.prefix }}
-          save-always: true
 
       - name: Build
         env:
@@ -165,6 +165,13 @@ jobs:
           make -j"$(nproc)" V=s 2>&1 | tee build.log
           CCACHE_DIR="$PWD/.ccache" staging_dir/host/bin/ccache -s || true
           df -h / | tail -1
+
+      - name: Save ccache (even on failed builds)
+        if: always() && steps.ccache.outputs.prefix != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: List images
         run: |
