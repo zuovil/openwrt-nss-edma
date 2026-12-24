@@ -73,6 +73,12 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      - name: Patch libnftnl to run autoreconf (automake 1.18 vs tarball's 1.17)
+        run: |
+          set -euo pipefail
+          sed -i 's/^PKG_BUILD_PARALLEL:=/PKG_FIXUP:=autoreconf\nPKG_BUILD_PARALLEL:=/' package/libs/libnftnl/Makefile
+          grep -n 'PKG_FIXUP' package/libs/libnftnl/Makefile
+
       - name: Assemble .config (single board, 256m group)
         run: |
           set -euo pipefail
@@ -148,13 +154,7 @@ jobs:
           path: .ccache
           key: ${{ steps.ccache.outputs.prefix }}${{ github.run_id }}
           restore-keys: ${{ steps.ccache.outputs.prefix }}
-
-      - name: Prepare libnftnl and fix autotools timestamps
-        run: |
-          set -euo pipefail
-          make -j"$(nproc)" package/libs/libnftnl/prepare
-          find build_dir -path '*libnftnl*' \( -name 'Makefile.in' -o -name 'aclocal.m4' -o -name 'configure' \) -exec touch {} +
-          find build_dir -path '*libnftnl*' -type f -name 'Makefile.in' -printf '%TY-%Tm-%Td %TH:%TM %p\n'
+          save-always: true
 
       - name: Build
         env:
