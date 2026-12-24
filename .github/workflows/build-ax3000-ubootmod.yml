@@ -1,10 +1,10 @@
-name: Build Redmi AX3000 ubootmod
+name: Build Redmi AX3000 dual-partition
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (empty = ax3000-ubootmod-YYYY.MM.DD)"
+        description: "Release tag (empty = ax3000-dual-YYYY.MM.DD)"
         required: false
         type: string
       make_release:
@@ -21,13 +21,13 @@ permissions:
 
 env:
   TARGET: qualcommax/ipq50xx
-  DEVICE: xiaomi_redmi-ax3000-ubootmod
+  DEVICE: xiaomi_cr8806
   CI_DIR: .github/ci/ipq50xx
   GROUP: ax3000
 
 jobs:
   build:
-    name: Build Redmi AX3000 (single rootfs layout)
+    name: Build Redmi AX3000 (dual partition layout)
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     steps:
@@ -177,25 +177,29 @@ jobs:
         run: |
           set -euo pipefail
           ls -la bin/targets/qualcommax/ipq50xx/ || true
-          echo "--- ubootmod images ---"
-          ls -la bin/targets/qualcommax/ipq50xx/*ubootmod* 2>/dev/null || true
+          echo "--- cr8806 images ---"
+          ls -la bin/targets/qualcommax/ipq50xx/*cr8806* 2>/dev/null || true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: redmi-ax3000-ubootmod-images
+          name: redmi-ax3000-dual-images
           path: |
-            bin/targets/qualcommax/ipq50xx/*ubootmod*
+            bin/targets/qualcommax/ipq50xx/*cr8806*
             bin/targets/qualcommax/ipq50xx/sha256sums
           retention-days: 30
 
       - name: Create release
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.make_release }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.make_release) }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           TAG="${{ inputs.tag }}"
-          [ -n "$TAG" ] || TAG="ax3000-ubootmod-$(date -u +%Y.%m.%d)"
-          gh release create "$TAG" --title "$TAG" --generate-notes \
-            bin/targets/qualcommax/ipq50xx/*ubootmod*
+          [ -n "$TAG" ] || TAG="ax3000-dual-$(date -u +%Y.%m.%d)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" bin/targets/qualcommax/ipq50xx/*cr8806* --clobber
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes \
+              bin/targets/qualcommax/ipq50xx/*cr8806*
+          fi
